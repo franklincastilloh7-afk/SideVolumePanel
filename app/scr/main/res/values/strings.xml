@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Panel de volumen lateral</string>
+    <string name="service_label">Panel de volumen lateral</string>
+    <string name="service_description">Detecta las teclas de volumen para mostrar un panel lateral personalizado en lugar del panel del sistema.</string>
+    <string name="main_title">Panel de volumen lateral</string>
+    <string name="main_body">Esta app reemplaza el panel de volumen del sistema por un control lateral estilo Material. Para que funcione hay que activar su servicio de accesibilidad: solo se usa para detectar las teclas de volumen y dibujar el panel encima de otras apps.</string>
+    <string name="status_on">Estado: servicio activado ✔</string>
+    <string name="status_off">Estado: servicio desactivado</string>
+    <string name="btn_accessibility">Abrir ajustes de accesibilidad</string>
+    <string name="btn_dnd">Permitir modo silencio (No molestar)</string>
+    <string name="hint_restricted">Si el servicio aparece en gris (Android 13+ al instalar el APK manualmente): Ajustes → Aplicaciones → Panel de volumen lateral → menú ⋮ → «Permitir ajustes restringidos».</string>
+</resources>
