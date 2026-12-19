@@ -17,8 +17,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Install only SDK packages that are available in current Android repositories.
-      # The legacy standalone package named "tools" is no longer published.
       - name: Install Android SDK packages
         shell: bash
         run: |
@@ -28,7 +26,12 @@ jobs:
             echo "No se encontró sdkmanager dentro de ${ANDROID_HOME}/cmdline-tools"
             exit 1
           fi
-          yes | "${SDKMANAGER}" --licenses >/dev/null
+
+          # Aceptar licencias sin usar 'yes | ...', que puede fallar con pipefail.
+          set +o pipefail
+          "${SDKMANAGER}" --licenses </dev/null || true
+          set -o pipefail
+
           "${SDKMANAGER}" --install \
             "platform-tools" \
             "platforms;android-34" \
