@@ -15,13 +15,28 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      # Install only SDK packages that are available in current Android repositories.
+      # The legacy standalone package named "tools" is no longer published.
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          if [ -z "${SDKMANAGER}" ]; then
+            echo "No se encontró sdkmanager dentro de ${ANDROID_HOME}/cmdline-tools"
+            exit 1
+          fi
+          yes | "${SDKMANAGER}" --licenses >/dev/null
+          "${SDKMANAGER}" --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.9
+          gradle-version: '8.9'
 
       - name: Compilar APK debug
         run: gradle assembleDebug --stacktrace
@@ -30,3 +45,4 @@ jobs:
         with:
           name: SideVolumePanel-debug
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
