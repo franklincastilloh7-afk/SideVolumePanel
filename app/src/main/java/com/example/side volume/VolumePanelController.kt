@@ -25,9 +25,8 @@ import androidx.core.content.ContextCompat
 import kotlin.math.roundToInt
 
 /**
- * Dibuja el panel de volumen como overlay de accesibilidad.
- *  - Modo compacto: píldora lateral derecha con timbre + slider + subtítulos + botón de ajustes.
- *  - Modo expandido: tarjeta central con los 5 sliders (multimedia, llamada, tono, notificaciones, alarma).
+ * Panel lateral de volumen.
+ * La misma paleta y proporciones se utilizan en los modos compacto y expandido.
  */
 class VolumePanelController(private val service: AccessibilityService) {
 
@@ -44,38 +43,38 @@ class VolumePanelController(private val service: AccessibilityService) {
     private val sliders = LinkedHashMap<Int, VolumeSliderView>()
     private var ringerButton: ImageView? = null
     private var micButton: ImageView? = null
-
     private val hideRunnable = Runnable { hide() }
 
+    /*
+     * STREAM_RING suele ser el stream que gobierna tono y notificaciones en muchos
+     * teléfonos Android. Mostrar STREAM_NOTIFICATION además de STREAM_RING crea
+     * dos controles duplicados en esos dispositivos. Se muestra un único control
+     * combinado para evitar esa duplicación.
+     */
     private val expandedStreams = listOf(
         AudioManager.STREAM_MUSIC,
         AudioManager.STREAM_VOICE_CALL,
         AudioManager.STREAM_RING,
-        AudioManager.STREAM_NOTIFICATION,
         AudioManager.STREAM_ALARM
     )
-
-    // ---------------------------------------------------------------- API pública
 
     fun onVolumeKey(direction: Int) {
         val stream = pickStream()
         try {
-            audio.adjustStreamVolume(stream, direction, 0) // flags = 0 → sin panel del sistema
+            audio.adjustStreamVolume(stream, direction, 0)
         } catch (_: SecurityException) {
         }
         show(stream)
     }
 
     fun onSystemVolumeChanged() {
-        if (root != null && !hiding) refresh()
+        if (root != null && !hiding && !dragging) refresh()
     }
 
     fun destroy() {
         handler.removeCallbacks(hideRunnable)
         removeRoot()
     }
-
-    // ---------------------------------------------------------------- mostrar / ocultar
 
     private fun pickStream(): Int = when {
         audio.mode == AudioManager.MODE_IN_CALL ||
@@ -105,12 +104,12 @@ class VolumePanelController(private val service: AccessibilityService) {
 
     fun hide() {
         handler.removeCallbacks(hideRunnable)
-        val r = root ?: return
+        val current = root ?: return
         if (hiding) return
         hiding = true
         expanded = false
-        r.animate().alpha(0f).setDuration(160).withEndAction {
-            if (root === r && hiding) removeRoot()
+        current.animate().alpha(0f).setDuration(170).withEndAction {
+            if (root === current && hiding) removeRoot()
         }.start()
     }
 
@@ -130,15 +129,15 @@ class VolumePanelController(private val service: AccessibilityService) {
         micButton = null
     }
 
-    // ---------------------------------------------------------------- render
-
-    private fun windowParams(w: Int, h: Int, gravity: Int) = WindowManager.LayoutParams(
-        w, h,
-        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-        PixelFormat.TRANSLUCENT
-    ).also { it.gravity = gravity }
+    private fun windowParams(width: Int, height: Int, gravity: Int) =
+        WindowManager.LayoutParams(
+            width,
+            height,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).also { it.gravity = gravity }
 
     private fun render(animate: Boolean) {
         removeRoot()
@@ -172,60 +171,59 @@ class VolumePanelController(private val service: AccessibilityService) {
 
         wm.addView(container, params)
         root = container
-
         if (animate) {
             container.alpha = 0f
-            container.translationX = if (expanded) 0f else dp(24).toFloat()
-            container.animate().alpha(1f).translationX(0f).setDuration(160).start()
+            container.translationX = if (expanded) 0f else dp(22).toFloat()
+            container.animate().alpha(1f).translationX(0f).setDuration(180).start()
         }
         refresh()
     }
 
-    // ---------------------------------------------------------------- compacto
-
     private fun buildCollapsed(): View {
-        val col = LinearLayout(service).apply {
+        val column = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = rounded(0xD94A6078.toInt(), 36)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = rounded(PANEL_SURFACE, 30)
         }
 
-        ringerButton = iconView(ringerIcon(), BLUE_TRACK, BLUE_FILL, 24) { cycleRinger() }
-        col.addView(ringerButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        ringerButton = iconView(ringerIcon(), ICON_ON_SURFACE, SURFACE_VARIANT, 22) {
+            cycleRinger()
+        }
+        column.addView(ringerButton, LinearLayout.LayoutParams(dp(44), dp(44)))
 
-        val slider = createSlider(
-            collapsedStream, BLUE_TRACK, BLUE_FILL, BLUE_ICON, BLUE_TRACK, 0
-        )
+        val slider = createSlider(collapsedStream)
         sliders[collapsedStream] = slider
-        col.addView(slider, LinearLayout.LayoutParams(dp(52), dp(230)).apply {
-            topMargin = dp(10); bottomMargin = dp(10)
-        })
+        column.addView(
+            slider,
+            LinearLayout.LayoutParams(dp(48), dp(210)).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(8)
+            }
+        )
 
-        col.addView(
-            iconView(R.drawable.ic_captions_off, BLUE_ICON, BLUE_TRACK, 16) {
+        column.addView(
+            iconView(R.drawable.ic_captions_off, ICON_ON_SURFACE, SURFACE_VARIANT, 22) {
                 openSettings(Settings.ACTION_CAPTIONING_SETTINGS)
             },
-            LinearLayout.LayoutParams(dp(48), dp(48))
+            LinearLayout.LayoutParams(dp(44), dp(44))
         )
-        col.addView(
-            iconView(R.drawable.ic_tune, BLUE_FILL, null, 0) {
+        column.addView(
+            iconView(R.drawable.ic_tune, ICON_ON_SURFACE, SURFACE_VARIANT, 22) {
                 expanded = true
-                render(animate = false)
+                render(animate = true)
                 scheduleHide()
             },
-            LinearLayout.LayoutParams(dp(48), dp(48)).apply { topMargin = dp(6) }
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { topMargin = dp(5) }
         )
-        return col
+        return column
     }
-
-    // ---------------------------------------------------------------- expandido
 
     private fun buildExpanded(): View {
         val card = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = rounded(0xF0303134.toInt(), 32)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = rounded(PANEL_SURFACE, 28)
             isClickable = true
         }
 
@@ -233,128 +231,161 @@ class VolumePanelController(private val service: AccessibilityService) {
             card.addView(
                 TextView(service).apply {
                     text = name
-                    setTextColor(DARK_LIGHT)
-                    textSize = 14f
-                    setPadding(dp(14), dp(8), dp(14), dp(8))
-                    background = rounded(0x33FFFFFF, 20)
+                    setTextColor(ICON_ON_SURFACE)
+                    textSize = 13f
+                    setPadding(dp(12), dp(7), dp(12), dp(7))
+                    background = rounded(SURFACE_VARIANT, 18)
                 },
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { gravity = Gravity.END; bottomMargin = dp(12) }
+                ).apply {
+                    gravity = Gravity.END
+                    bottomMargin = dp(10)
+                }
             )
         }
 
-        val row = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL }
-        for (s in expandedStreams) {
-            val sl = createSlider(s, DARK_TRACK, DARK_LIGHT, DARK_LIGHT, DARK_TRACK, 4)
-            sliders[s] = sl
-            row.addView(sl, LinearLayout.LayoutParams(0, dp(260), 1f).apply {
-                setMargins(dp(6), 0, dp(6), 0)
-            })
+        val row = LinearLayout(service).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        expandedStreams.forEach { stream ->
+            val slider = createSlider(stream)
+            sliders[stream] = slider
+            row.addView(
+                slider,
+                LinearLayout.LayoutParams(0, dp(210), 1f).apply {
+                    setMargins(dp(4), 0, dp(4), 0)
+                }
+            )
         }
         card.addView(
             row,
             LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
             )
         )
 
-        val bottom = LinearLayout(service).apply {
+        val actions = LinearLayout(service).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        fun lp(w: Int, weight: Float = 0f) =
-            LinearLayout.LayoutParams(w, dp(48), weight).apply { setMargins(dp(4), 0, dp(4), 0) }
+        fun actionParams(width: Int, weight: Float = 0f) =
+            LinearLayout.LayoutParams(width, dp(44), weight).apply {
+                setMargins(dp(3), 0, dp(3), 0)
+            }
 
-        bottom.addView(
-            iconView(R.drawable.ic_settings, DARK_LIGHT, null, 0) {
+        actions.addView(
+            iconView(R.drawable.ic_settings, ICON_ON_SURFACE, SURFACE_VARIANT, 22) {
                 openSettings(Settings.ACTION_SOUND_SETTINGS)
-            }, lp(dp(48))
+            },
+            actionParams(dp(44))
         )
-        micButton = iconView(R.drawable.ic_mic, DARK_TRACK, DARK_LIGHT, 24) {
-            audio.isMicrophoneMute = !audio.isMicrophoneMute
+
+        micButton = iconView(R.drawable.ic_mic, ICON_ON_SURFACE, SURFACE_VARIANT, 22) {
+            try {
+                audio.isMicrophoneMute = !audio.isMicrophoneMute
+            } catch (_: SecurityException) {
+            }
             refresh()
         }
-        bottom.addView(micButton, lp(0, 1f))
-        bottom.addView(
-            iconView(R.drawable.ic_captions_off, DARK_LIGHT, DARK_TRACK, 24) {
+        actions.addView(micButton, actionParams(0, 1f))
+
+        actions.addView(
+            iconView(R.drawable.ic_captions_off, ICON_ON_SURFACE, SURFACE_VARIANT, 22) {
                 openSettings(Settings.ACTION_CAPTIONING_SETTINGS)
-            }, lp(0, 1f)
+            },
+            actionParams(0, 1f)
         )
-        bottom.addView(
-            iconView(R.drawable.ic_check, DARK_LIGHT, null, 0) { hide() }, lp(dp(48))
+        actions.addView(
+            iconView(R.drawable.ic_check, ICON_ON_SURFACE, SURFACE_VARIANT, 22) {
+                hide()
+            },
+            actionParams(dp(44))
         )
         card.addView(
-            bottom,
+            actions,
             LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(16) }
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12) }
         )
         return card
     }
 
-    // ---------------------------------------------------------------- refresco de estado
-
     private fun refresh() {
         if (dragging) return
-        for ((stream, slider) in sliders) {
+        sliders.forEach { (stream, slider) ->
             slider.progress = toProgress(stream)
             slider.icon = ContextCompat.getDrawable(service, iconFor(stream))?.mutate()
         }
-        ringerButton?.setImageDrawable(ContextCompat.getDrawable(service, ringerIcon()))
-        micButton?.let { m ->
+        ringerButton?.setImageDrawable(
+            ContextCompat.getDrawable(service, ringerIcon())
+        )
+        micButton?.let {
             val muted = audio.isMicrophoneMute
-            m.setImageDrawable(
-                ContextCompat.getDrawable(service, if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic)
+            it.setImageDrawable(
+                ContextCompat.getDrawable(
+                    service,
+                    if (muted) R.drawable.ic_mic_off else R.drawable.ic_mic
+                )
             )
-            m.setColorFilter(if (muted) DARK_LIGHT else DARK_TRACK)
-            m.background = rounded(if (muted) DARK_TRACK else DARK_LIGHT, 24)
+            it.setColorFilter(ICON_ON_SURFACE)
+            it.background = rounded(
+                if (muted) ACCENT_CONTAINER else SURFACE_VARIANT,
+                22
+            )
         }
     }
 
-    // ---------------------------------------------------------------- volumen
-
-    private fun minVol(stream: Int): Int = when {
+    private fun minVolume(stream: Int): Int = when {
         Build.VERSION.SDK_INT >= 28 -> audio.getStreamMinVolume(stream)
         stream == AudioManager.STREAM_VOICE_CALL -> 1
         else -> 0
     }
 
     private fun toProgress(stream: Int): Float {
-        val min = minVol(stream)
+        val min = minVolume(stream)
         val max = audio.getStreamMaxVolume(stream)
         if (max <= min) return 0f
-        return (audio.getStreamVolume(stream) - min).toFloat() / (max - min)
+        return ((audio.getStreamVolume(stream) - min).toFloat() / (max - min))
+            .coerceIn(0f, 1f)
     }
 
-    private fun setProgress(stream: Int, p: Float) {
-        val min = minVol(stream)
+    /**
+     * Escribe el valor real del stream correspondiente. En particular, el slider
+     * multimedia usa STREAM_MUSIC y no el stream de tono. Se vuelve a leer el valor
+     * al terminar el gesto para reflejar cualquier límite aplicado por Android/OEM.
+     */
+    private fun setProgress(stream: Int, progress: Float) {
+        val min = minVolume(stream)
         val max = audio.getStreamMaxVolume(stream)
-        val v = (min + p * (max - min)).roundToInt()
+        if (max <= min) return
+        val target = (min + progress.coerceIn(0f, 1f) * (max - min)).roundToInt()
         try {
-            audio.setStreamVolume(stream, v, 0)
+            audio.setStreamVolume(stream, target.coerceIn(min, max), 0)
         } catch (_: SecurityException) {
-            // Algunos streams (tono/notificaciones) pueden requerir acceso a "No molestar".
+        } catch (_: IllegalArgumentException) {
         }
     }
 
     private fun cycleRinger() {
-        val nm = service.getSystemService(NotificationManager::class.java)
-        val canSilent = nm.isNotificationPolicyAccessGranted
+        val notificationManager = service.getSystemService(NotificationManager::class.java)
+        val canSetSilent = notificationManager.isNotificationPolicyAccessGranted
         try {
             audio.ringerMode = when (audio.ringerMode) {
                 AudioManager.RINGER_MODE_NORMAL -> AudioManager.RINGER_MODE_VIBRATE
                 AudioManager.RINGER_MODE_VIBRATE ->
-                    if (canSilent) AudioManager.RINGER_MODE_SILENT else AudioManager.RINGER_MODE_NORMAL
+                    if (canSetSilent) AudioManager.RINGER_MODE_SILENT
+                    else AudioManager.RINGER_MODE_NORMAL
                 else -> AudioManager.RINGER_MODE_NORMAL
             }
         } catch (_: SecurityException) {
         }
         refresh()
     }
-
-    // ---------------------------------------------------------------- helpers
 
     @DrawableRes
     private fun ringerIcon(): Int = when (audio.ringerMode) {
@@ -368,74 +399,83 @@ class VolumePanelController(private val service: AccessibilityService) {
         AudioManager.STREAM_MUSIC -> R.drawable.ic_music_note
         AudioManager.STREAM_VOICE_CALL -> R.drawable.ic_call
         AudioManager.STREAM_RING -> ringerIcon()
-        AudioManager.STREAM_NOTIFICATION -> R.drawable.ic_notifications
-        else -> R.drawable.ic_alarm
+        AudioManager.STREAM_ALARM -> R.drawable.ic_alarm
+        else -> R.drawable.ic_music_note
     }
 
-    private fun btDeviceName(): String? = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        .firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-        }?.productName?.toString()
+    private fun btDeviceName(): String? =
+        audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            }?.productName?.toString()
 
     private fun openSettings(action: String) {
         try {
-            service.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            service.startActivity(
+                Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         } catch (_: Exception) {
         }
         hide()
     }
 
-    private fun createSlider(
-        stream: Int, track: Int, fill: Int, icon: Int, onFill: Int, extraDp: Int
-    ) = VolumeSliderView(service).apply {
-        trackColor = track
-        fillColor = fill
-        handleColor = fill
-        iconColor = icon
-        iconOnFillColor = onFill
-        handleExtra = service.dpf(extraDp.toFloat())
-        onUserChange = { p ->
-            setProgress(stream, p)
+    private fun createSlider(stream: Int) = VolumeSliderView(service).apply {
+        trackColor = SURFACE_VARIANT
+        fillColor = ACCENT
+        handleColor = ACCENT
+        iconColor = ICON_ON_SURFACE
+        iconOnFillColor = PANEL_SURFACE
+        onUserChange = { value ->
+            setProgress(stream, value)
             scheduleHide()
         }
         onTouching = { touching ->
             dragging = touching
-            if (touching) handler.removeCallbacks(hideRunnable) else {
-                scheduleHide()
+            if (touching) {
+                handler.removeCallbacks(hideRunnable)
+            } else {
+                // Lee el volumen final del sistema una vez soltado el control.
                 refresh()
+                scheduleHide()
             }
         }
     }
 
     private fun iconView(
-        @DrawableRes res: Int, tint: Int, bg: Int?, radiusDp: Int, onClick: () -> Unit
+        @DrawableRes resource: Int,
+        tint: Int,
+        backgroundColor: Int?,
+        radiusDp: Int,
+        onClick: () -> Unit
     ) = ImageView(service).apply {
-        setImageDrawable(ContextCompat.getDrawable(service, res))
+        setImageDrawable(ContextCompat.getDrawable(service, resource))
         setColorFilter(tint)
         scaleType = ImageView.ScaleType.CENTER
-        if (bg != null) background = rounded(bg, radiusDp)
+        if (backgroundColor != null) {
+            background = rounded(backgroundColor, radiusDp)
+        }
+        contentDescription = "Control de volumen"
         setOnClickListener {
             onClick()
             if (root != null) scheduleHide()
         }
     }
 
-    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = service.dpf(radiusDp.toFloat())
-    }
+    private fun rounded(color: Int, radiusDp: Int) =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = service.dpf(radiusDp.toFloat())
+        }
 
-    private fun dp(v: Int) = service.dp(v)
+    private fun dp(value: Int) = service.dp(value)
 
     private companion object {
-        // Paleta compacta (azul)
-        const val BLUE_TRACK = 0xFF0A2150.toInt()
-        const val BLUE_FILL = 0xFF80B4FF.toInt()
-        const val BLUE_ICON = 0xFFDCE8FF.toInt()
-
-        // Paleta expandida (oscura)
-        const val DARK_TRACK = 0xFF1B1B1D.toInt()
-        const val DARK_LIGHT = 0xFFE6E1EC.toInt()
+        // Paleta compartida por el panel compacto y el expandido.
+        const val PANEL_SURFACE = 0xFFF0EAF6.toInt()
+        const val SURFACE_VARIANT = 0xFFD8D1E2.toInt()
+        const val ICON_ON_SURFACE = 0xFF252333.toInt()
+        const val ACCENT = 0xFF52658F.toInt()
+        const val ACCENT_CONTAINER = 0xFFC5D4F5.toInt()
     }
 }
